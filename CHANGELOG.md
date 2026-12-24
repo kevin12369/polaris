@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+**2027 holiday data** (issue #18). The State Council notice (国办发明电〔2026〕10号,
+published 2026-11-05) is now built in: 7 holiday blocks and 5 make-up workdays. SLA countdowns
+correctly pause over the 2027 New Year / Spring Festival / Qingming / Labour Day / Dragon Boat /
+Mid-Autumn / National Day holidays. `test_holiday_data_sanity` now asserts the 2027 table too,
+and `test_no_holiday_year_falls_back_to_weekdays` picks the first unknown year dynamically
+(it previously hard-coded 2027 and broke once 2027 data landed).
+
+### Fixed
+
+**Weekly health check false positive** — the demo page check rejected *any* `href="https://…"`
+as an external resource, including the plain navigation link to the GitHub repo in the footer.
+Navigation links load nothing, so offline opening was never affected; the check now only flags
+resources that actually load (`src=`, stylesheet/icon/preload `<link>`, CSS `url()`). This had
+been failing every Monday since 2026-11-09 (#20–#26).
+
 ## [1.2.0] - 2026-11-08
 
 ### Added

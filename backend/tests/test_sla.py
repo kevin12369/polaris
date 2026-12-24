@@ -238,9 +238,17 @@ def test_tenant_extra_workday_overrides_holiday():
 
 def test_no_holiday_year_falls_back_to_weekdays():
     """未收录数据的年份按常规工作日表处理，不报错。"""
-    # 2027 年数据尚未收录 → 1月1日(周五) 照常上班
-    result = add_working_minutes(dt.datetime(2027, 1, 1, 10, 0), 60)
-    assert result == dt.datetime(2027, 1, 1, 11, 0), f"实际 {result}"
+    # 动态取一个未收录数据的年份 —— 此前固定写 2027，2027 数据收录后本测试失效，
+    # 改为永远取「已收录最大年份 + 1」，收录新年份不再需要改这里。
+    from app.holidays import known_years
+
+    year = max(known_years()) + 1
+    # 该年一月的第一个工作日（周一至周五），未收录年份按常规表正常计时
+    d = dt.date(year, 1, 1)
+    while d.weekday() >= 5:  # 周六(5) / 周日(6)
+        d += dt.timedelta(days=1)
+    result = add_working_minutes(dt.datetime(d.year, d.month, d.day, 10, 0), 60)
+    assert result == dt.datetime(d.year, d.month, d.day, 11, 0), f"实际 {result}"
 
 
 def test_holiday_data_sanity():
@@ -260,6 +268,22 @@ def test_holiday_data_sanity():
     assert len(e) == 6
     # 两者不应重叠
     assert not (set(h) & set(e))
+
+    # 2027 年（国办发明电〔2026〕10号）
+    assert 2027 in known_years()
+    h27 = holidays_for_year(2027)
+    e27 = extra_workdays_for_year(2027)
+    # 元旦 3 天 / 春节 9 天 / 清明 3 天 / 劳动节 5 天 / 端午 1 天 / 中秋 1 天 / 国庆 7 天
+    assert sum(1 for d in h27 if d.startswith("2027-01")) == 3
+    assert sum(1 for d in h27 if d.startswith("2027-02")) == 9
+    assert sum(1 for d in h27 if d.startswith("2027-04")) == 3
+    assert sum(1 for d in h27 if d.startswith("2027-05")) == 5
+    assert sum(1 for d in h27 if d.startswith("2027-06")) == 1
+    assert sum(1 for d in h27 if d.startswith("2027-09")) == 1
+    assert sum(1 for d in h27 if d.startswith("2027-10")) == 7
+    # 调休上班日 5 天
+    assert len(e27) == 5
+    assert not (set(h27) & set(e27))
 
 
 if __name__ == "__main__":

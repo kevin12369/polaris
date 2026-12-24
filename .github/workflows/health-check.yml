@@ -71,16 +71,23 @@ jobs:
 
       - name: 演示页自检
         run: |
-          # 演示页必须零外部依赖，否则离线打开会坏掉
-          if grep -qE '(src|href)="https?://' demo/index.html; then
-            echo "::error::演示页引用了外部资源，违反零依赖约定"
-            grep -oE '(src|href)="https?://[^"]*"' demo/index.html
-            exit 1
-          fi
+          # 演示页必须零外部依赖，否则离线打开会坏掉。
+          #
+          # 但要区分两类引用（此前一刀切误报过：页脚指向 GitHub 仓库的
+          # <a href> 超链接也被当成外部资源，导致每周健康检查连续失败）：
+          #   - 会真正发起加载的：src= 、<link rel=stylesheet/icon/preload> 、CSS url()
+          #     —— 离线打开会坏，禁止出现
+          #   - 纯导航跳转的：<a href="https://..."> —— 不加载页面资源，离线打开不受影响
           if [ ! -f demo/index.html ]; then
             echo "::error::演示页缺失"; exit 1
           fi
-          echo "演示页检查通过（$(wc -c < demo/index.html) 字节，零外部依赖）"
+          LOADED=$(grep -oE 'src="https?://[^"]*"|<link [^>]*href="https?://[^"]*"|url\(.?https?://[^)]*\)' demo/index.html || true)
+          if [ -n "$LOADED" ]; then
+            echo "::error::演示页引用了会加载的外部资源，违反零依赖约定"
+            echo "$LOADED"
+            exit 1
+          fi
+          echo "演示页检查通过（$(wc -c < demo/index.html) 字节，加载类资源零外部依赖）"
 
       - name: 失败时自动开 issue
         if: failure()
