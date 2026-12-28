@@ -68,6 +68,26 @@ def call(method: str, path: str, token: str | None = None, body: dict | None = N
             return e.code, {"detail": raw}
 
 
+def call_raw(method: str, path: str, body: dict | None = None):
+    """同 call，但额外返回响应头（限流的 Retry-After 断言需要）。"""
+    headers = {"Content-Type": "application/json"}
+    req = urllib.request.Request(
+        BASE + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers=headers,
+        method=method,
+    )
+    try:
+        with _OPENER.open(req, timeout=25) as r:
+            return r.status, {k.lower(): v for k, v in r.headers.items()}, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode()
+        try:
+            return e.code, {k.lower(): v for k, v in e.headers.items()}, json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            return e.code, {}, {"detail": raw}
+
+
 def section(title: str) -> None:
     print(f"\n=== {title} ===")
 
@@ -78,6 +98,8 @@ def main() -> int:
     check("健康检查返回 ok", code == 200 and health.get("status") == "ok", str(health))
 
     section("1. 认证")
+    # 注册限流预算：按 IP 每小时 5 次，本文件共用 4 次（下方 2 次 + 第 2 节 1 次 + 隔离空间 1 次）。
+    # 若需再增加 /auth/register 调用，先核对剩余预算，否则会莫名其妙收到 429。
     code, reg = call(
         "POST",
         "/auth/register",
@@ -268,6 +290,20 @@ def main() -> int:
         {"work_days": [0], "work_start_hour": 9, "work_end_hour": 18},
     )
     check("非管理员改排班被拒绝(403)", code == 403, f"code={code}")
+
+    section("8.5 登录限流（issue #16）")
+    # 注意：本段放在所有业务流程之后 —— 限流失败计数是进程内的，
+    # 触发后同 IP 的后续登录会被锁 15 分钟，放前面会污染正常流程。
+    lock_email = f"e2e-lockout-{RUN_ID}@example.com"
+    for i in range(3):  # 阈值 3：前三次仍应返回 401
+        code, _, _ = call_raw("POST", "/auth/login", body={"email": lock_email, "password": "wrong"})
+        check(f"错误密码第 {i + 1} 次返回 401（未到阈值）", code == 401, f"code={code}")
+    code, headers, locked = call_raw(
+        "POST", "/auth/login", body={"email": lock_email, "password": "wrong"}
+    )
+    check("连续失败后触发限流(429)", code == 429, f"code={code} {locked}")
+    check("429 响应带 Retry-After 头", int(headers.get("retry-after", 0)) > 0, str(headers))
+    check("429 文案不泄露账号是否存在", "邮箱" not in str(locked.get("detail", "")), str(locked))
 
     section("9. 清理")
     for a_id in [a.get("id") for a in kb_after.get("items", []) if a.get("source") == "ticket"]:

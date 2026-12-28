@@ -16,6 +16,32 @@ Mid-Autumn / National Day holidays. `test_holiday_data_sanity` now asserts the 2
 and `test_no_holiday_year_falls_back_to_weekdays` picks the first unknown year dynamically
 (it previously hard-coded 2027 and broke once 2027 data landed).
 
+**Login rate limiting** (issue #16). `POST /auth/login` now counts failures on two independent
+dimensions — client IP and normalized email — and applies exponential backoff: 3 consecutive
+failures lock the dimension for 5s, then 10s, 20s, … capped at 15 minutes. Counters reset after
+15 minutes of quiet (slow-guessing cannot accumulate) and clear immediately on a successful
+login, so an occasional typo never locks a real user out. `429` responses carry `Retry-After`.
+The limiter is in-process (no Redis, keeping the zero-external-service promise); multi-worker
+deployments should keep the documented Nginx `limit_req` as the second layer.
+
+**Registration anti-enumeration** (issue #17). The register endpoint no longer distinguishes
+"duplicate email" from "duplicate company name" — both return the same `409` message, so probing
+an email no longer confirms whether it is registered. On top of that, registration is rate-limited
+per IP (5 per hour). Without an email service (the offline deployment story), enumeration cannot
+be fully eliminated at the status-code level; this raises the cost of doing it in bulk. Upgrade
+path to a "send a notice email" flow is documented in the issue.
+
+**Rate-limit test coverage**: `test_rate_limit.py` (12 cases, fake clock — threshold, exponential
+growth, cap, window reset, success reset, sweep, window limiter) plus an end-to-end section that
+verifies the real HTTP behavior: three `401`s, then `429` with `Retry-After`, and a response
+message that does not leak account existence.
+
+### Security
+
+**Login failure counting no longer short-circuits before password verification** — the
+unknown-email and wrong-password paths now take the same code path and timing shape, and both
+return the same generic `401` (previously true as well; now covered by tests).
+
 ### Fixed
 
 **Weekly health check false positive** — the demo page check rejected *any* `href="https://…"`
