@@ -99,7 +99,9 @@ if [ -n "$NOTES" ]; then
   } > "$NOTES_FILE"
 else
   # 没给说明就从 CHANGELOG 里抓对应段落
-  CHANGELOG_SECTION="$(awk "/^## \[$VERSION\]/,/^## \[/{print}" CHANGELOG.md 2>/dev/null | head -60 || true)"
+  # 注意：CHANGELOG 标题约定不带 v 前缀（## [1.3.0]），这里先剥掉 VERSION 的 v
+  VERSION_NUM="${VERSION#v}"
+  CHANGELOG_SECTION="$(awk "/^## \[$VERSION_NUM\]/,/^## \[/{print}" CHANGELOG.md 2>/dev/null | head -60 || true)"
   if [ -n "$CHANGELOG_SECTION" ]; then
     {
       echo "$CHANGELOG_SECTION"
