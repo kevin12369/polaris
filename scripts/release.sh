@@ -99,9 +99,15 @@ if [ -n "$NOTES" ]; then
   } > "$NOTES_FILE"
 else
   # 没给说明就从 CHANGELOG 里抓对应段落
-  # 注意：CHANGELOG 标题约定不带 v 前缀（## [1.3.0]），这里先剥掉 VERSION 的 v
+  # 注意：CHANGELOG 标题约定不带 v 前缀（## [1.3.0]），这里先剥掉 VERSION 的 v。
+  # 用 index() 做字面前缀匹配而非正则——正则里版本号的 "." 和 "[]"
+  # 有字符类歧义（如查 1.10.0 会撞上 1.2.0）。
   VERSION_NUM="${VERSION#v}"
-  CHANGELOG_SECTION="$(awk "/^## \[$VERSION_NUM\]/,/^## \[/{print}" CHANGELOG.md 2>/dev/null | head -60 || true)"
+  CHANGELOG_SECTION="$(awk -v sec="$VERSION_NUM" '
+    f == 0 && substr($0, 1, 4) == "## [" && index($0, "## [" sec "]") == 1 { f = 1; print; next }
+    f == 1 && substr($0, 1, 4) == "## [" { exit }
+    f == 1 { print }
+  ' CHANGELOG.md 2>/dev/null | head -60 || true)"
   if [ -n "$CHANGELOG_SECTION" ]; then
     {
       echo "$CHANGELOG_SECTION"
